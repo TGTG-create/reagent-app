@@ -1,6 +1,6 @@
 // 시약관리 서비스 워커: 오프라인 화면 캐시 + 앱 푸시 알림 표시
-const CACHE = 'reagent-v4';
-const FILES = ['./', './index.html', './app.js?v=3', './config.js?v=3', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
+const CACHE = 'reagent-v5';
+const FILES = ['./', './index.html', './app.js?v=4', './config.js?v=4', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

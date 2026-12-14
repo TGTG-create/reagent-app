@@ -33,6 +33,10 @@
             </intent-filter>
         </activity>
 
+        <!-- 안드로이드 13+ 알림 권한 요청 창 (없으면 '알림 켜기'가 반응하지 않음) -->
+        <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
+        <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
+
         <!-- 웹 푸시 알림을 이 앱 이름으로 표시 -->
         <service
             android:name="com.google.androidbrowserhelper.trusted.DelegationService"

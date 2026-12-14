@@ -149,7 +149,9 @@ let fbLoaded = null;
 function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function enablePush() {
   if (!('Notification' in window)) { toast('이 브라우저는 알림을 지원하지 않습니다'); return; }
-  const p = await Notification.requestPermission();
+  toast('알림 권한을 요청하는 중…');
+  const p = await Promise.race([Notification.requestPermission(), new Promise(r => setTimeout(() => r('timeout'), 15000))]);
+  if (p === 'timeout') { toast('알림 권한 창이 뜨지 않았습니다. 휴대폰 설정 → 앱 → 시약관리(또는 Chrome) → 알림을 허용한 뒤 다시 눌러 주세요'); return; }
   if (p !== 'granted') { toast('알림이 차단되어 있습니다. 브라우저 설정에서 허용해 주세요'); return; }
   const cfg = db.config.firebaseConfig;
   if (cfg && online()) {
@@ -736,7 +738,7 @@ function renderSettings() {
       </div><div class="actions"><button class="btn bad left" type="button" id="logout">다른 계정으로 로그인</button><button class="btn pri">저장</button></div></form>
     </div>
     <div class="panel"><h3>알림</h3>
-      <p>${!('Notification' in window) ? '이 브라우저는 알림을 지원하지 않습니다.' : Notification.permission === 'granted' ? (settings.pushOn ? '✓ 앱 푸시 알림이 켜져 있습니다.' : db.config.firebaseConfig ? '알림 권한은 있지만 푸시 등록이 안 되어 있습니다.' : '✓ 알림이 켜져 있습니다. (푸시 서버 설정 전에는 앱이 열려 있을 때 표시되고, 이메일로도 보내 드립니다)') : Notification.permission === 'denied' ? '알림이 차단되어 있습니다. 브라우저 주소창 왼쪽 자물쇠 → 알림 허용으로 바꿔 주세요.' : '알림이 꺼져 있습니다.'}</p>
+      <p>${!('Notification' in window) ? '이 브라우저는 알림을 지원하지 않습니다.' : Notification.permission === 'granted' ? (settings.pushOn ? '✓ 앱 푸시 알림이 켜져 있습니다.' : db.config.firebaseConfig ? '알림 권한은 있지만 푸시 등록이 안 되어 있습니다.' : '✓ 알림이 켜져 있습니다. (푸시 서버 설정 전에는 앱이 열려 있을 때 표시되고, 이메일로도 보내 드립니다)') : Notification.permission === 'denied' ? '알림이 차단되어 있습니다. PC는 주소창 왼쪽 자물쇠 → 알림 허용, 휴대폰은 설정 → 앱 → 시약관리 → 알림 허용으로 바꿔 주세요.' : '알림이 꺼져 있습니다.'}</p>
       ${'Notification' in window && Notification.permission !== 'denied' && !(Notification.permission === 'granted' && (settings.pushOn || !db.config.firebaseConfig)) ? '<button class="btn pri" onclick="enablePush()">알림 켜기</button>' : ''}
     </div>
     <div class="panel"><h3>구매 담당자</h3><p>${db.config.purchaserEmail ? esc(userLabel(db.config.purchaserEmail)) + ' (' + esc(db.config.purchaserEmail) + ')' : '지정되지 않음'}${isAdmin() ? ' · <a href="#" data-go="admin">관리자 메뉴에서 변경</a>' : ''}</p></div>
