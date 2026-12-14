@@ -12,7 +12,8 @@ const FIREBASE_CONFIG = null;  // 예: { apiKey: '...', authDomain: '...', proje
 const VAPID_KEY = '';          // Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 인증서 키
 // 서비스 계정 키(JSON)는 코드에 넣지 말고: 프로젝트 설정(톱니바퀴) → 스크립트 속성 → FCM_SERVICE_ACCOUNT 에 붙여넣기
 
-const APP_URL = '';            // 앱 주소 (알림 메일에 링크로 들어감, 선택)
+const APP_URL = 'https://tgtg-create.github.io/reagent-app/';  // 앱 주소 (알림 메일 링크)
+const SHEET_ID = '';            // 데이터 시트 ID (독립 스크립트일 때). 비워두면 이 스크립트가 붙은 시트를 사용
 // ================================================
 
 const SHEETS = { users: '사용자', reagents: '시약', orders: '주문', logs: '기록', deliveries: '납품서', notices: '알림', tokens: '알림기기', config: '설정' };
@@ -355,7 +356,7 @@ function 권한승인_테스트() {
 
 // ---------- 시트 도우미 ----------
 function sheet(table) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
   const name = SHEETS[table];
   let sh = ss.getSheetByName(name);
   if (!sh) {
