@@ -259,7 +259,7 @@ function softRender() {
 
 // ================= 가입 =================
 function renderAuth() {
-  const needServer = !settings.url;
+  const needServer = !settings.url || !settings.key;
   view.innerHTML = `<div class="auth">
     <div class="logo">🧪</div>
     <h2 class="title" style="text-align:center">시약관리 시작하기</h2>
@@ -270,10 +270,10 @@ function renderAuth() {
         ${F('lastName', '성', '', 'text', 'required autocomplete="family-name" placeholder="홍"')}
         ${F('firstName', '이름', '', 'text', 'required autocomplete="given-name" placeholder="길동"')}
       </div>
-      <details ${needServer ? 'open' : ''} style="margin-top:14px"><summary class="hint" style="cursor:pointer">서버 연결 정보 ${needServer ? '(관리자에게 받은 값 입력)' : ''}</summary>
+      <details ${needServer ? 'open' : ''} style="margin-top:14px"><summary class="hint" style="cursor:pointer">연구실 비밀번호 · 서버 연결 ${needServer ? '(처음 한 번 입력)' : ''}</summary>
         <div class="grid" style="margin-top:10px">
           ${F('url', '서버 주소', settings.url, 'url', 'placeholder="https://script.google.com/macros/s/…/exec"', 'full')}
-          ${F('key', '연구실 비밀번호', settings.key, 'text', '', 'full')}
+          ${F('key', '연구실 비밀번호 <span class="opt">(관리자가 잔디로 알려준 값)</span>', settings.key, 'text', 'autocomplete="off"', 'full')}
         </div></details>
       <div class="actions"><button class="btn pri lg" style="width:100%">가입하고 시작하기</button></div>
       <p class="hint" style="text-align:center;margin:14px 0 0"><a href="#" id="tryLocal">서버 없이 이 기기에서 체험해 보기</a></p>
@@ -283,6 +283,7 @@ function renderAuth() {
     const d = Object.fromEntries(new FormData(e.target).entries());
     settings.url = (d.url || '').trim(); settings.key = (d.key || '').trim(); settings.localOnly = false;
     if (!settings.url) { toast('서버 주소를 입력해 주세요'); return; }
+    if (!settings.key) { toast('연구실 비밀번호를 입력해 주세요 (잔디 공지 참고)'); return; }
     const btn = e.target.querySelector('button.pri'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 가입 중…';
     try {
       const j = await api('register', { email: d.email, lastName: d.lastName, firstName: d.firstName });

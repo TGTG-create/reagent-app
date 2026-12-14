@@ -1,5 +1,5 @@
-// 서버 연결 정보 (Apps Script 배포 후 채워 넣으면 연구실원은 따로 입력할 필요가 없습니다)
+// 서버 주소 (연구실 비밀번호는 여기에 넣지 않고, 처음 가입할 때 각자 입력합니다)
 window.APP_CONFIG = {
-  url: '',   // 예: 'https://script.google.com/macros/s/XXXX/exec'
-  key: ''    // Code.gs 의 SECRET 과 같은 값
+  url: 'https://script.google.com/macros/s/AKfycbzTxPnJHI7OcqFTykxCNkLqsAIVwOGkhUAtsl4Ppi8Yjx9rwEhIksEnBfTQDHsrqtdfVw/exec',
+  key: ''
 };
