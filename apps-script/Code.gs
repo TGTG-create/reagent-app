@@ -445,3 +445,10 @@ function getFolder(name) {
 const norm = s => String(s || '').trim().toLowerCase();
 const squash = s => String(s || '').toUpperCase().replace(/[\s\-_.·,:;'"`]/g, '');
 function out(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+
+// 관리자에게 테스트 알림 1건 보내기 (실행 로그에 결과 표시)
+function 알림_테스트() {
+  const to = ADMINS[0];
+  const n = sendPush(to, '알림 테스트', '시약관리 앱 알림이 정상적으로 도착했습니다.');
+  Logger.log('푸시 성공 기기 수: ' + n);
+}
