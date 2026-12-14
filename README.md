@@ -1,6 +1,7 @@
 # 시약관리 앱
 
 - 앱 주소: https://tgtg-create.github.io/reagent-app/ (Windows는 Edge/Chrome, Android는 Chrome에서 열고 '앱 설치')
+- 안드로이드 APK: https://tgtg-create.github.io/reagent-app/reagent-app.apk (휴대폰에서 받아 설치. 웹앱 내용은 자동 업데이트)
 - 서버: sjfgl401@gmail.com 계정의 Apps Script '시약관리 서버' + 구글 시트 '시약관리 DB'
 - 푸시 알림: sjfgl401 계정의 Firebase 프로젝트 'reagent-app-lab' (웹 설정값은 서버가 자동으로 가져옴, VAPID 키 불필요)
 - 연구실 비밀번호는 이 저장소에 두지 않습니다. Apps Script 코드 맨 위 `SECRET` 값이며, 구성원은 처음 가입할 때 입력합니다.
@@ -68,6 +69,7 @@ window.APP_CONFIG = {
 
 - **Windows**: Edge 또는 Chrome으로 앱 주소 열기 → 주소창 오른쪽 **앱 설치** 아이콘 (또는 메뉴 → 앱 → 이 사이트를 앱으로 설치). 시작 메뉴와 작업 표시줄에 고정할 수 있습니다.
 - **Android**: Chrome으로 앱 주소 열기 → 메뉴(⋮) → **앱 설치** (또는 홈 화면에 추가).
+- **Android APK**: 휴대폰 Chrome에서 https://tgtg-create.github.io/reagent-app/reagent-app.apk 받기 → 파일 열기 → '이 출처 허용' 켜고 설치. 서명 키(reagent.jks)는 저장소에 없고 별도 보관하며, APK를 다시 만들 때 같은 키로 서명해야 기존 설치 위에 업데이트됩니다.
 - 처음 열면 **잔디와 같은 이메일**, 성, 이름을 입력해 가입합니다. 같은 이메일로 PC와 휴대폰에 들어가면 같은 정보가 보입니다.
 - 교수님(`tglim@sejong.ac.kr`)이 가입하면 **관리자** 탭이 보입니다. 여기서 구매 담당자를 지정하고, 졸업생을 탈퇴시킬 수 있습니다.
 
