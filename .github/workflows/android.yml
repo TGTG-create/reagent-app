@@ -23,4 +23,6 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk app-release-unsigned.apk
           gh release view build >/dev/null 2>&1 || gh release create build --prerelease --title "미서명 빌드 (설치용 아님)" --notes "서명 전 빌드 산출물입니다. 설치는 https://tgtg-create.github.io/reagent-app/reagent-app.apk"
-          gh release upload build app-release-unsigned.apk --clobber
+          # 로컬 서명에 쓰는 구글 공식 apksig 라이브러리(AGP 의존성)도 함께 올림
+          cp "$(find ~/.gradle -name 'apksig-*.jar' | head -1)" apksig.jar
+          gh release upload build app-release-unsigned.apk apksig.jar --clobber
