@@ -161,7 +161,8 @@ async function enablePush() {
       })();
       await fbLoaded;
       const reg = await navigator.serviceWorker.ready;
-      const token = await firebase.messaging().getToken({ vapidKey: db.config.vapidKey, serviceWorkerRegistration: reg });
+      const opts = { serviceWorkerRegistration: reg }; if (db.config.vapidKey) opts.vapidKey = db.config.vapidKey;
+      const token = await firebase.messaging().getToken(opts);
       await api('token', { email: me().email, token, device: navigator.userAgent });
       settings.pushOn = true; saveSet();
       toast('앱 알림을 켰습니다');

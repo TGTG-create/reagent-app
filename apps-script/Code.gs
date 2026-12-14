@@ -8,8 +8,9 @@ const SECRET = 'change-me';                    // 앱과 서버가 공유하는 
 const ADMINS = ['tglim@sejong.ac.kr'];           // 관리자(앱 주인) 이메일: 구성원 탈퇴, 구매 담당자 지정, 전체 주문 관리
 
 // ===== 앱 푸시 알림 (Firebase 사용 시에만 채우기, 비워두면 이메일로 알림) =====
-const FIREBASE_CONFIG = null;  // 예: { apiKey: '...', authDomain: '...', projectId: '...', messagingSenderId: '...', appId: '...' }
-const VAPID_KEY = '';          // Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 인증서 키
+const FIREBASE_PROJECT = '';    // Firebase 프로젝트 ID (예: 'reagent-app-lab')
+const FIREBASE_APP_ID = '';     // Firebase 웹 앱 ID (예: '1:4246…:web:…'). 웹 설정값은 서버가 자동으로 가져옴
+const VAPID_KEY = '';           // 비워두면 Firebase 기본 키 사용
 // (선택) 서비스 계정 키를 쓰려면 스크립트 속성 FCM_SERVICE_ACCOUNT 에 JSON을 넣기. 없으면 스크립트 소유자 권한으로 발송
 
 const APP_URL = 'https://tgtg-create.github.io/reagent-app/';  // 앱 주소 (알림 메일 링크)
@@ -105,7 +106,7 @@ function publicConfig() {
   return {
     purchaserEmail: getConfig('purchaserEmail') || '',
     admins: ADMINS.map(norm),
-    firebaseConfig: FIREBASE_CONFIG,
+    firebaseConfig: getFirebaseConfig(),
     vapidKey: VAPID_KEY
   };
 }
@@ -312,15 +313,16 @@ function readNotices(b) {
 }
 
 function sendPush(to, title, body) {
-  if (!FIREBASE_CONFIG) return 0;
+  const fb = getFirebaseConfig();
+  if (!fb) return 0;
   const access = fcmAccessToken();
   if (!access) return 0;
   const sh = sheet('tokens');
   const toks = readAll(sh).filter(t => t.email === to);
   let sent = 0;
   toks.forEach(t => {
-    const res = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + FIREBASE_CONFIG.projectId + '/messages:send', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + access, 'x-goog-user-project': FIREBASE_CONFIG.projectId },
+    const res = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + fb.projectId + '/messages:send', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + access, 'x-goog-user-project': fb.projectId },
       payload: JSON.stringify({ message: { token: t.token, data: { title: title, body: body, url: APP_URL || '' }, webpush: { headers: { Urgency: 'high', TTL: '86400' } } } })
     });
     const code = res.getResponseCode();
@@ -328,6 +330,22 @@ function sendPush(to, title, body) {
     else if (code === 404 || code === 400) { const f = findRow(sh, t.id); if (f) sh.deleteRow(f.row); }
   });
   return sent;
+}
+
+// Firebase 웹 설정값을 관리 API로 가져와 보관 (소유자 권한)
+function getFirebaseConfig() {
+  if (!FIREBASE_PROJECT || !FIREBASE_APP_ID) return null;
+  const props = PropertiesService.getScriptProperties();
+  const saved = props.getProperty('FIREBASE_WEB_CONFIG');
+  if (saved) { const c = JSON.parse(saved); if (c.appId === FIREBASE_APP_ID) return c; }
+  const res = UrlFetchApp.fetch('https://firebase.googleapis.com/v1beta1/projects/' + FIREBASE_PROJECT + '/webApps/' + FIREBASE_APP_ID + '/config', {
+    muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': FIREBASE_PROJECT }
+  });
+  if (res.getResponseCode() !== 200) { Logger.log('Firebase 설정 조회 실패: ' + res.getContentText()); return null; }
+  const c = JSON.parse(res.getContentText());
+  const cfg = { apiKey: c.apiKey, authDomain: c.authDomain, projectId: c.projectId, storageBucket: c.storageBucket, messagingSenderId: c.messagingSenderId, appId: c.appId };
+  props.setProperty('FIREBASE_WEB_CONFIG', JSON.stringify(cfg));
+  return cfg;
 }
 
 function fcmAccessToken() {
@@ -353,6 +371,7 @@ function 권한승인_테스트() {
   SYNC_TABLES.concat(['notices', 'tokens', 'config']).forEach(sheet);
   Logger.log('시트 준비 완료. 보관온도 조회 예시: ' + JSON.stringify(lookupStorage('Ethanol', '64-17-5')));
   Logger.log('메일 남은 할당량: ' + MailApp.getRemainingDailyQuota());
+  Logger.log('Firebase 설정: ' + (getFirebaseConfig() ? '정상 (' + FIREBASE_PROJECT + ')' : '없음'));
 }
 
 // ---------- 시트 도우미 ----------
