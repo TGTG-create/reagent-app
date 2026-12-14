@@ -1,3 +1,15 @@
+# 시약관리 앱
+
+- 앱 주소: https://tgtg-create.github.io/reagent-app/ (Windows는 Edge/Chrome, Android는 Chrome에서 열고 '앱 설치')
+- 서버: sjfgl401@gmail.com 계정의 Apps Script '시약관리 서버' + 구글 시트 '시약관리 DB'
+- 푸시 알림: sjfgl401 계정의 Firebase 프로젝트 'reagent-app-lab' (웹 설정값은 서버가 자동으로 가져옴, VAPID 키 불필요)
+- 연구실 비밀번호는 이 저장소에 두지 않습니다. Apps Script 코드 맨 위 `SECRET` 값이며, 구성원은 처음 가입할 때 입력합니다.
+- 고칠 때: 앱 화면은 이 저장소에 올리면 자동 반영, 서버는 Apps Script에서 '배포 관리 → 새 버전'으로 배포(주소 유지).
+
+아래는 처음 설치할 때의 안내입니다 (이미 완료됨).
+
+---
+
 # 시약관리 앱 설치 안내서
 
 앱은 세 부분으로 되어 있습니다.
@@ -68,7 +80,7 @@ window.APP_CONFIG = {
    ```js
    const FIREBASE_CONFIG = { apiKey: '…', authDomain: '…', projectId: '…', storageBucket: '…', messagingSenderId: '…', appId: '…' };
    ```
-3. 톱니바퀴 → **프로젝트 설정 → 클라우드 메시징** → 웹 구성의 **웹 푸시 인증서 → 키 쌍 생성** → 나온 키를 `VAPID_KEY`에 넣습니다.
+3. `Code.gs`의 `FIREBASE_PROJECT`, `FIREBASE_APP_ID`만 채우면 됩니다 (웹 설정값과 발송 권한은 스크립트 소유자 권한으로 자동 처리, VAPID 키·서비스 계정 키 불필요).
 4. **프로젝트 설정 → 서비스 계정 → 새 비공개 키 생성** → JSON 파일이 내려받아집니다.
    Apps Script 왼쪽 **톱니바퀴(프로젝트 설정) → 스크립트 속성 → 속성 추가**: 이름 `FCM_SERVICE_ACCOUNT`, 값에 JSON 파일 내용 전체를 붙여 넣습니다. (이 키는 코드에 넣지 마세요.)
 5. Apps Script를 **새 버전으로 다시 배포**합니다 (1단계 끝의 안내 참고).
