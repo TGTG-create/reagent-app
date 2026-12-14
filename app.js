@@ -802,6 +802,6 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
 
 // 알림을 눌러 열었을 때 해당 화면으로
 const startView = new URLSearchParams(location.search).get('v');
-if (startView) current = startView;
+if (['home', 'order', 'delivery', 'search', 'purchase', 'admin', 'settings'].includes(startView)) current = startView;
 render();
 pull(false);

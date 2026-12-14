@@ -10,7 +10,7 @@ const ADMINS = ['tglim@sejong.ac.kr'];           // 관리자(앱 주인) 이메
 // ===== 앱 푸시 알림 (Firebase 사용 시에만 채우기, 비워두면 이메일로 알림) =====
 const FIREBASE_CONFIG = null;  // 예: { apiKey: '...', authDomain: '...', projectId: '...', messagingSenderId: '...', appId: '...' }
 const VAPID_KEY = '';          // Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 인증서 키
-// 서비스 계정 키(JSON)는 코드에 넣지 말고: 프로젝트 설정(톱니바퀴) → 스크립트 속성 → FCM_SERVICE_ACCOUNT 에 붙여넣기
+// (선택) 서비스 계정 키를 쓰려면 스크립트 속성 FCM_SERVICE_ACCOUNT 에 JSON을 넣기. 없으면 스크립트 소유자 권한으로 발송
 
 const APP_URL = 'https://tgtg-create.github.io/reagent-app/';  // 앱 주소 (알림 메일 링크)
 const SHEET_ID = '';            // 데이터 시트 ID (독립 스크립트일 때). 비워두면 이 스크립트가 붙은 시트를 사용
@@ -320,7 +320,7 @@ function sendPush(to, title, body) {
   let sent = 0;
   toks.forEach(t => {
     const res = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + FIREBASE_CONFIG.projectId + '/messages:send', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + access },
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + access, 'x-goog-user-project': FIREBASE_CONFIG.projectId },
       payload: JSON.stringify({ message: { token: t.token, data: { title: title, body: body, url: APP_URL || '' }, webpush: { headers: { Urgency: 'high', TTL: '86400' } } } })
     });
     const code = res.getResponseCode();
@@ -334,7 +334,8 @@ function fcmAccessToken() {
   const cache = CacheService.getScriptCache();
   const c = cache.get('fcm_access'); if (c) return c;
   const raw = PropertiesService.getScriptProperties().getProperty('FCM_SERVICE_ACCOUNT');
-  if (!raw) return null;
+  // 서비스 계정 키가 없으면 스크립트 소유자(Firebase 프로젝트 소유자) 권한으로 보냄
+  if (!raw) return ScriptApp.getOAuthToken();
   const sa = JSON.parse(raw);
   const now = Math.floor(Date.now() / 1000);
   const enc = o => Utilities.base64EncodeWebSafe(JSON.stringify(o)).replace(/=+$/, '');
