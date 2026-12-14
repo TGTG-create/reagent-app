@@ -136,9 +136,13 @@ function orderTriggers(before, o) {
   if (!before && o.status === '요청' && purchaser) {
     notify([purchaser], '새 구입 희망: ' + label, (o.requesterName || o.requesterEmail || '') + ' · 수량 ' + (o.qty || '') + ' ' + (o.unit || ''));
   }
-  if (before && before.status !== o.status && o.requesterEmail) {
-    if (o.status === '주문완료') notify([o.requesterEmail], '주문 진행: ' + label, '구매 담당자가 주문을 진행했습니다.');
-    if (o.status === '납품완료' || o.status === '부분납품') notify([o.requesterEmail], (o.status === '납품완료' ? '납품 완료: ' : '일부 납품: ') + label, '수령: ' + (o.receivedByName || o.receivedBy || ''));
+  if (before && before.status !== o.status) {
+    if (o.status === '주문완료' && o.requesterEmail) notify([o.requesterEmail], '주문 진행: ' + label, '구매 담당자가 주문을 진행했습니다.');
+    if (o.status === '납품완료' || o.status === '부분납품') {
+      // 납품 알림: 주문한 사람 + 구매 담당자 (같은 사람이면 한 번만)
+      const to = [o.requesterEmail, purchaser].filter(Boolean).map(norm).filter((e, i, a) => a.indexOf(e) === i);
+      notify(to, (o.status === '납품완료' ? '납품 완료: ' : '일부 납품: ') + label, '주문자: ' + (o.requesterName || o.requesterEmail || '') + ' · 수령: ' + (o.receivedByName || o.receivedBy || ''));
+    }
   }
 }
 
