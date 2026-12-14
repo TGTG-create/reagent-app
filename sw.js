@@ -1,5 +1,5 @@
 // 시약관리 서비스 워커: 오프라인 화면 캐시 + 앱 푸시 알림 표시
-const CACHE = 'reagent-v3';
+const CACHE = 'reagent-v4';
 const FILES = ['./', './index.html', './app.js?v=3', './config.js?v=3', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
@@ -11,7 +11,8 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   // 네트워크 우선 (업데이트 즉시 반영), 오프라인이면 캐시
-  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(ca => ca.put(e.request, c)); return r; })
+  // cache: 'no-cache' → 항상 서버에 새 버전이 있는지 확인 (변경 없으면 304로 빠르게)
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => { const c = r.clone(); caches.open(CACHE).then(ca => ca.put(e.request, c)); return r; })
     .catch(() => caches.match(e.request, { ignoreSearch: true })));
 });
 
