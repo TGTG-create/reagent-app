@@ -697,7 +697,11 @@ function renderAdmin() {
           <div style="text-align:right">${stTag(o.status)}<div style="font-weight:700">${fmtN(o.qty)} ${esc(o.unit || '')}</div></div></div>
         <div class="row"><select data-ostatus="${o.id}" style="width:auto;padding:6px 10px;font-size:14px">${Object.keys(STATUS_LABEL).map(k => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${STATUS_LABEL[k]}</option>`).join('')}</select>
           <button class="btn sm" data-edit-order="${o.id}">수정</button><button class="btn sm bad" data-del-order="${o.id}">삭제</button></div></div>`).join('') || '<div class="empty">주문이 없습니다</div>'}
-      ${os.length > 100 ? '<p class="hint">최근 100건만 표시합니다. 전체는 엑셀로 저장하세요.</p>' : ''}</div>`;
+      ${os.length > 100 ? '<p class="hint">최근 100건만 표시합니다. 전체는 엑셀로 저장하세요.</p>' : ''}</div>
+    <div class="panel"><h3>기존 시약 목록 가져오기</h3>
+      <p class="hint" style="margin-top:-6px">엑셀에서 'CSV UTF-8'로 저장한 파일을 올리면 시약 검색에 추가됩니다. 첫 줄 제목: 제품명, Cat. No, CAS, 생산업체, 판매업체, 규격, 재고, 단위, 보관온도, 위치, 분류, 메모 (일부만 있어도 됨). 이미 있는 항목(같은 제품명·Cat. No·위치)은 건너뜁니다.</p>
+      <div class="toolbar"><input type="file" id="impFile" accept=".csv,text/csv"></div>
+      <p class="hint" id="impMsg"></p></div>`;
   document.getElementById('pSet').onclick = async () => {
     const target = document.getElementById('pSel').value;
     if (settings.localOnly) { db.config.purchaserEmail = target; saveDb(); toast('지정했습니다'); return render(); }
@@ -707,6 +711,7 @@ function renderAdmin() {
   aq.oninput = () => { adminF.q = aq.value; const pos = aq.selectionStart; renderAdmin(); const n = document.getElementById('aq'); n.focus(); n.setSelectionRange(pos, pos); };
   document.getElementById('ast').onchange = e => { adminF.st = e.target.value; renderAdmin(); };
   document.getElementById('aex').onclick = () => exportOrders(os);
+  document.getElementById('impFile').onchange = e => { const f = e.target.files[0]; if (f) importReagents(f); };
   view.querySelectorAll('[data-ostatus]').forEach(sel => sel.onchange = () => {
     const o = byId('orders', sel.dataset.ostatus), st = sel.value, t = today();
     const patch = { status: st };
@@ -773,6 +778,49 @@ function exportOrders(list) {
     ...list.map(o => [o.requestedAt, o.name, o.catNo, o.maker, o.vendor, o.spec, o.qty, o.unit, o.requesterName, o.purpose, STATUS_LABEL[o.status] || o.status, o.orderedAt, o.deliveredAt, o.receivedByName])]);
 }
 const csvCell = v => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+// ---- 시약 목록 가져오기 (CSV) ----
+function parseCsv(t) {
+  t = t.replace(/^\uFEFF/, ''); const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim() !== ''));
+}
+const IMP_COLS = { '제품명': 'name', '화학물질명': 'name', '이름': 'name', 'cat. no': 'catNo', 'cat no': 'catNo', 'cat no.': 'catNo', 'cas': 'cas', 'cas no.': 'cas', '생산업체': 'maker', '회사': 'maker', 'company': 'maker', '판매업체': 'vendor', '규격': 'spec', '용량': 'spec', '재고': 'quantity', '수량': 'quantity', '단위': 'unit', '보관온도': 'storageTemp', '위치': 'location', '분류': 'category', '메모': 'note' };
+const TEMP_NORM = t => { t = String(t || '').replace(/\s/g, ''); if (!t) return ''; if (/-80|초저온|딥/.test(t)) return '-80℃'; if (/-20|냉동/.test(t)) return '-20℃'; if (/2.?8|4℃|냉장/.test(t)) return '2–8℃'; if (/실온|상온|RT/i.test(t)) return '실온'; return t; };
+async function importReagents(file) {
+  const msg = document.getElementById('impMsg');
+  try {
+    const rows = parseCsv(await file.text());
+    if (rows.length < 2) throw new Error('내용이 없습니다');
+    const head = rows[0].map(h => IMP_COLS[String(h).trim().toLowerCase()] || IMP_COLS[String(h).trim()] || '');
+    if (!head.includes('name') && !head.includes('catNo')) throw new Error("첫 줄에 '제품명' 또는 'Cat. No' 제목이 필요합니다");
+    const sig = r => [squash(r.name), squash(r.catNo), squash(r.maker), String(r.location || '').trim()].join('|');
+    const have = new Set(live('reagents').map(sig));
+    const now = Date.now(), created = new Date().toISOString(); let add = 0, skip = 0;
+    rows.slice(1).forEach((cells, i) => {
+      const r = {};
+      head.forEach((k, j) => { const v = String(cells[j] ?? '').trim(); if (k && v && !r[k]) r[k] = v; });
+      if (!r.name && !r.catNo) return;
+      if (!r.name) r.name = r.catNo;
+      if (r.storageTemp) { r.storageTemp = TEMP_NORM(r.storageTemp); r.storageSource = '보유 목록'; }
+      if (have.has(sig(r))) { skip++; return; }
+      have.add(sig(r));
+      Object.assign(r, { id: 'R' + now.toString(36) + i.toString(36) + Math.random().toString(36).slice(2, 5), createdAt: created, updatedAt: now });
+      db.reagents.push(r); if (online()) queue.push({ table: 'reagents', row: r }); add++;
+    });
+    saveDb(); saveQ(); flush();
+    const m = `${add}건 추가, ${skip}건은 이미 있어 건너뜀.` + (online() && add ? ' 서버에 저장 중입니다 (수백 건이면 몇 분 걸립니다. 앱을 닫지 말아 주세요).' : '');
+    toast(m); render(); const mm = document.getElementById('impMsg'); if (mm) mm.textContent = m;
+  } catch (e) { toast('가져오기 실패: ' + (e.message || e)); if (msg) msg.textContent = '가져오기 실패: ' + (e.message || e); }
+}
+
 function downloadCsv(name, rows) {
   const blob = new Blob(['﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
