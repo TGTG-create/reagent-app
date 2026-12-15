@@ -118,8 +118,27 @@ function userName(email) {
 
 // ---------- 데이터 저장 + 자동 알림 ----------
 function saveRows(b) {
-  (b.rows || []).forEach(item => {
-    if (WRITABLE.indexOf(item.table) < 0 || !item.row || !item.row.id) return;
+  const rows = (b.rows || []).filter(item => WRITABLE.indexOf(item.table) >= 0 && item.row && item.row.id);
+  // 시약 등 대량 신규 행은 한 번에 추가 (빠르게)
+  const bulk = {};
+  rows.filter(item => item.table !== 'orders').forEach(item => (bulk[item.table] = bulk[item.table] || []).push(item));
+  const done = new Set();
+  Object.keys(bulk).forEach(t => {
+    if (bulk[t].length < 5) return;
+    const sh = sheet(t), last = sh.getLastRow();
+    const ids = new Set(last > 1 ? sh.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0])) : []);
+    const fresh = bulk[t].filter(item => !ids.has(String(item.row.id)));
+    if (!fresh.length) return;
+    let head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
+    const keys = []; fresh.forEach(item => Object.keys(item.row).forEach(k => { if (head.indexOf(k) < 0 && keys.indexOf(k) < 0) keys.push(k); }));
+    if (keys.length) { sh.getRange(1, head.length + 1, 1, keys.length).setValues([keys]); head = head.concat(keys); }
+    const vals = fresh.map(item => head.map(h => { const v = item.row[h]; return v === undefined || v === null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)); }));
+    const rng = sh.getRange(sh.getLastRow() + 1, 1, vals.length, head.length);
+    rng.setNumberFormat('@'); rng.setValues(vals);
+    fresh.forEach(item => done.add(item));
+  });
+  rows.forEach(item => {
+    if (done.has(item)) return;
     const sh = sheet(item.table);
     const before = findRow(sh, item.row.id);
     // 남이 올린 주문 삭제는 관리자만

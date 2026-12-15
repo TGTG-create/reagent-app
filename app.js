@@ -67,8 +67,9 @@ function setSyncState() {
   const el = document.getElementById('syncState');
   if (!online()) { el.textContent = settings.localOnly ? '체험 모드' : ''; return; }
   if (syncErr) el.textContent = '⚠ 연결 안 됨' + (queue.length ? ` · 대기 ${queue.length}` : '');
-  else el.textContent = queue.length ? `저장 중 ${queue.length}` : '';
+  else el.textContent = queue.length ? `저장 중 ${queue.length}건${queue.length > 40 ? ' (창을 닫지 마세요)' : ''}` : '';
 }
+window.addEventListener('beforeunload', e => { if (online() && queue.length > 5) { e.preventDefault(); e.returnValue = ''; } });
 async function flush() {
   setSyncState();
   if (!online() || syncing || !queue.length || !navigator.onLine) return;
