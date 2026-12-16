@@ -2,7 +2,7 @@
 'use strict';
 
 // ================= 저장소 =================
-const SYNC = ['users', 'reagents', 'orders', 'logs', 'deliveries'];
+const SYNC = ['users', 'reagents', 'orders', 'logs', 'deliveries', 'primers'];
 const NUM = ['quantity', 'qty', 'deliveredQty', 'change', 'updatedAt'];
 const LS = { db: 'rg-db', set: 'rg-settings', q: 'rg-queue', seen: 'rg-seen', temp: 'rg-temp' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -198,7 +198,8 @@ function toast(msg) { const t = document.getElementById('toast'); t.textContent 
 const STATUS = { '요청': 't-info', '주문완료': 't-warn', '부분납품': 't-warn', '납품완료': 't-ok', '취소': 't-mute' };
 const STATUS_LABEL = { '요청': '구입 희망', '주문완료': '주문 완료', '부분납품': '일부 납품', '납품완료': '납품 완료', '취소': '취소' };
 const stTag = s => `<span class="tag ${STATUS[s] || 't-mute'}">${esc(STATUS_LABEL[s] || s)}</span>`;
-const prodLine = o => esc([o.maker, o.vendor && o.vendor !== o.maker ? o.vendor : '', o.catNo && 'Cat. ' + o.catNo, o.spec].filter(Boolean).join(' · '));
+const prodLine = o => esc([o.maker, o.vendor && o.vendor !== o.maker ? o.vendor : '', o.catNo && 'Cat. ' + o.catNo, o.spec].filter(Boolean).join(' · ')) + (o.kind === 'primer' ? seqHtml(o) : '');
+const seqHtml = o => (o.fwd || o.rev) ? `<div class="seq">${o.fwd ? `F 5′-${esc(seqN(o.fwd))}-3′` : ''}${o.fwd && o.rev ? '<br>' : ''}${o.rev ? `R 5′-${esc(seqN(o.rev))}-3′` : ''}</div>` : '';
 const daysSince = d => d ? Math.floor((new Date(today()) - new Date(d)) / 86400000) : null;
 
 // ================= 대화상자 =================
@@ -231,7 +232,7 @@ function go(v) { current = v; render(); window.scrollTo(0, 0); }
 function navHtml() {
   const req = live('orders').filter(o => o.status === '요청').length;
   const wait = live('orders').filter(o => ['주문완료', '부분납품'].includes(o.status)).length;
-  const tabs = [['home', '홈'], ['order', '주문'], ['delivery', '납품확인' + (wait ? `<span class="badge">${wait}</span>` : '')], ['search', '시약검색']];
+  const tabs = [['home', '홈'], ['order', '주문'], ['delivery', '납품확인' + (wait ? `<span class="badge">${wait}</span>` : '')], ['search', '시약검색'], ['primer', 'Primer']];
   if (isPurchaser() || isAdmin()) tabs.push(['purchase', '구매관리' + (req ? `<span class="badge">${req}</span>` : '')]);
   if (isAdmin()) tabs.push(['admin', '관리자']);
   tabs.push(['settings', '설정']);
@@ -245,7 +246,7 @@ function render() {
   nav.style.display = ''; nav.innerHTML = navHtml();
   if (current === 'purchase' && !isPurchaser() && !isAdmin()) current = 'home';
   if (current === 'admin' && !isAdmin()) current = 'home';
-  ({ admin: renderAdmin, home: renderHome, order: renderOrder, delivery: renderDelivery, search: renderSearch, purchase: renderPurchase, settings: renderSettings })[current]();
+  ({ admin: renderAdmin, home: renderHome, order: renderOrder, delivery: renderDelivery, search: renderSearch, primer: renderPrimer, purchase: renderPurchase, settings: renderSettings })[current]();
   updateBell(); setSyncState();
 }
 // 입력 중인 화면은 다시 그리지 않음 (동기화로 인해 입력이 지워지지 않도록)
@@ -257,6 +258,7 @@ function softRender() {
     if (current === 'search') renderSearchResults();
     return;
   }
+  if (current === 'primer' && view.querySelector('#primerForm') && [...view.querySelectorAll('#primerForm input, #primerForm textarea')].some(i => i.value && !['qty', 'unit', 'maker', 'spec'].includes(i.name))) { document.getElementById('nav').innerHTML = navHtml(); return; }
   if (current === 'order' && view.querySelector('#orderForm') && [...view.querySelectorAll('#orderForm input')].some(i => i.value && i.name !== 'qty' && i.name !== 'unit')) { document.getElementById('nav').innerHTML = navHtml(); return; }
   render();
 }
@@ -326,6 +328,7 @@ function renderHome() {
       <button class="big" data-go="order"><span class="ic">🛒</span><span><div class="t">주문</div><div class="d">구입 희망 물품 등록${myOpen ? ` · 내 진행 ${myOpen}건` : ''}</div></span></button>
       <button class="big" data-go="delivery"><span class="ic">📦</span><span><div class="t">납품 확인</div><div class="d">명세서 사진 올리기${wait ? ` · 대기 ${wait}건` : ''}</div></span></button>
       <button class="big" data-go="search"><span class="ic">🔍</span><span><div class="t">시약 검색</div><div class="d">위치·보관온도·주문 이력</div></span></button>
+      <button class="big" data-go="primer"><span class="ic">🧬</span><span><div class="t">Primer</div><div class="d">서열 주문 · 보유 primer 검색</div></span></button>
     </div>
     ${pushCard()}
     ${mine.length ? `<div class="panel"><h3>내 최근 주문</h3>${mine.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4).map(orderItem).join('')}</div>` : ''}`;
@@ -382,20 +385,27 @@ function renderOrder() {
     <h2 class="title">🛒 구입 희망 등록</h2>
     <p class="lead">등록하면 구매 담당자${db.config.purchaserEmail ? `(${esc(userLabel(db.config.purchaserEmail))})` : ''}에게 바로 알림이 갑니다.</p>
     <form id="orderForm" class="panel">${orderFormHtml({})}
+      <div id="dupBox"></div>
       <div class="actions"><button class="btn pri lg">구입 희망 등록</button></div></form>
     <div class="group-h">내 진행 중인 주문 (${active.length})</div>
     ${active.length ? active.map(o => orderItem(o)).join('') : '<div class="empty">진행 중인 주문이 없습니다</div>'}
     ${done.length ? `<div class="group-h">최근 완료</div>${done.map(o => orderItem(o)).join('')}` : ''}`;
   const f = document.getElementById('orderForm');
-  f.catNo.addEventListener('change', () => autofillByCat(f));
+  const dupBox = document.getElementById('dupBox');
+  const showDup = () => { const h = reagentDups(f.catNo.value, f.name.value); dupBox.innerHTML = h.length ? dupHtml(h) : ''; };
+  f.catNo.addEventListener('change', () => { autofillByCat(f); showDup(); });
+  f.name.addEventListener('change', showDup);
   f.onsubmit = e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(f).entries());
     if (!validOrder(d)) return;
     const o = { id: uid('O'), ...trimAll(d), qty: Number(d.qty) || 1, status: '요청', requesterEmail: me().email, requesterName: myName(), requestedAt: today() };
-    upsert('orders', o);
-    toast(online() ? '등록했습니다. 구매 담당자에게 알림을 보냈습니다' : '등록했습니다');
-    renderOrder();
+    const save = () => { upsert('orders', o); toast(online() ? '등록했습니다. 구매 담당자에게 알림을 보냈습니다' : '등록했습니다'); renderOrder(); };
+    const h = reagentDups(d.catNo, d.name);
+    if (!h.length) return save();
+    openDialog(`<h2>⚠️ 이미 실험실에 있는 제품입니다</h2>${dupHtml(h)}
+      <p class="hint">보유 중인 제품을 먼저 확인해 주세요. 그래도 필요하면 '그래도 주문'을 누르세요.</p>
+      <div class="actions"><button class="btn" value="cancel" formnovalidate>주문 안 함</button><button class="btn pri" value="go">그래도 주문</button></div>`, () => { save(); });
   };
 }
 const trimAll = d => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
@@ -476,6 +486,7 @@ function findReagentFor(o) {
 }
 function receiveOrder(id) {
   const o = byId('orders', id);
+  if (o.kind === 'primer') return receivePrimer(o);
   const remain = Math.max(0, Number(o.qty || 0) - Number(o.deliveredQty || 0)) || o.qty;
   const r = findReagentFor(o);
   const t = r?.storageTemp || tempCache[keyOf(o)]?.temp || '';
@@ -699,6 +710,7 @@ function renderAdmin() {
         <div class="row"><select data-ostatus="${o.id}" style="width:auto;padding:6px 10px;font-size:14px">${Object.keys(STATUS_LABEL).map(k => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${STATUS_LABEL[k]}</option>`).join('')}</select>
           <button class="btn sm" data-edit-order="${o.id}">수정</button><button class="btn sm bad" data-del-order="${o.id}">삭제</button></div></div>`).join('') || '<div class="empty">주문이 없습니다</div>'}
       ${os.length > 100 ? '<p class="hint">최근 100건만 표시합니다. 전체는 엑셀로 저장하세요.</p>' : ''}</div>
+    ${legacyPrimers().length ? `<div class="panel"><h3>Primer DB 분리</h3><p class="hint" style="margin-top:-6px">시약 목록에 섞여 있는 primer ${legacyPrimers().length}건을 Primer DB로 옮깁니다. 한 번만 하면 됩니다.</p><button class="btn pri" data-migrate-primers>Primer DB로 옮기기</button></div>` : ''}
     <div class="panel"><h3>기존 시약 목록 가져오기</h3>
       <p class="hint" style="margin-top:-6px">엑셀에서 'CSV UTF-8'로 저장한 파일을 올리면 시약 검색에 추가됩니다. 첫 줄 제목: 제품명, Cat. No, CAS, 생산업체, 판매업체, 규격, 재고, 단위, 보관온도, 위치, 분류, 메모 (일부만 있어도 됨). 이미 있는 항목(같은 제품명·Cat. No·위치)은 건너뜁니다.</p>
       <div class="toolbar"><input type="file" id="impFile" accept=".csv,text/csv"></div>
@@ -775,8 +787,8 @@ function renderSettings() {
   const ib = document.getElementById('inst'); if (ib) ib.onclick = () => { deferredInstall.prompt(); deferredInstall = null; };
 }
 function exportOrders(list) {
-  downloadCsv(`주문목록_${today()}.csv`, [['요청일', '제품명', 'Cat. No', '생산업체', '판매업체', '규격', '수량', '단위', '요청자', '용도/메모', '상태', '주문일', '납품일', '수령자'],
-    ...list.map(o => [o.requestedAt, o.name, o.catNo, o.maker, o.vendor, o.spec, o.qty, o.unit, o.requesterName, o.purpose, STATUS_LABEL[o.status] || o.status, o.orderedAt, o.deliveredAt, o.receivedByName])]);
+  downloadCsv(`주문목록_${today()}.csv`, [['요청일', '제품명', 'Cat. No', '생산업체', '판매업체', '규격', '수량', '단위', '요청자', '용도/메모', '상태', '주문일', '납품일', '수령자', 'Forward 서열', 'Reverse 서열'],
+    ...list.map(o => [o.requestedAt, o.name, o.catNo, o.maker, o.vendor, o.spec, o.qty, o.unit, o.requesterName, o.purpose, STATUS_LABEL[o.status] || o.status, o.orderedAt, o.deliveredAt, o.receivedByName, o.fwd, o.rev])]);
 }
 const csvCell = v => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 // ---- 시약 목록 가져오기 (CSV) ----
@@ -828,6 +840,172 @@ function downloadCsv(name, rows) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ================= 보유 중복 확인 (시약) =================
+function reagentDups(catNo, name) {
+  const cat = squash(catNo), nm = squash(name);
+  if (!cat && nm.length < 3) return [];
+  const hit = x => cat ? squash(x.catNo) === cat : (nm && squash(x.name) === nm);
+  const have = live('reagents').filter(hit).map(x => ({ src: 'have', x }));
+  const ord = live('orders').filter(o => ['요청', '주문완료', '부분납품'].includes(o.status) && hit(o)).map(x => ({ src: 'order', x }));
+  return [...have, ...ord];
+}
+function dupHtml(list) {
+  return `<div class="panel" style="background:#fff8e6;border-color:#f3d48a;margin:10px 0">${list.slice(0, 6).map(({ src, x }) => src === 'have'
+    ? `<div class="meta" style="color:inherit">✅ <b>보유 중</b> · ${esc(x.name || x.gene || x.catNo)}${x.location ? ' · 📍 ' + esc(x.location) : ''}${x.quantity !== undefined && x.quantity !== '' ? ' · 재고 ' + esc(x.quantity) : ''}</div>`
+    : `<div class="meta" style="color:inherit">🛒 <b>주문 진행 중</b> · ${esc(x.name || x.catNo)} · ${esc(x.requesterName || '')} ${esc(STATUS_LABEL[x.status] || x.status)} (${esc(x.requestedAt || '')})</div>`).join('')}</div>`;
+}
+
+// ================= Primer =================
+const seqN = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '');
+const geneN = s => squash(String(s || '').replace(/\s*primer.*$/i, '').replace(/[_\s]\d+$/, ''));
+const spN = s => { s = String(s || '').trim().toLowerCase(); if (!s) return ''; if (/hum|homo|^h$/.test(s)) return 'human'; if (/mus|mouse|^m$/.test(s)) return 'mouse'; if (/rat|^r$/.test(s)) return 'rat'; return s; };
+const SPECIES = ['human', 'mouse', 'rat', '기타'];
+const PRIMER_LOC = '냉동고 (primer)';
+let primerQ = '', primerSp = '', primerMode = 'search';
+const primerTitle = p => `${p.gene || '?'}${p.species ? ` (${p.species})` : ''}`;
+function primerMatches(p, exceptId) {
+  const g = geneN(p.gene), sp = spN(p.species), F = seqN(p.fwd), R = seqN(p.rev);
+  const pool = [...live('primers').map(x => ({ src: 'have', x })),
+    ...live('orders').filter(o => o.kind === 'primer' && ['요청', '주문완료', '부분납품'].includes(o.status)).map(x => ({ src: 'order', x }))].filter(it => it.x.id !== exceptId);
+  const sameSeq = [], sameGene = [];
+  pool.forEach(it => {
+    const xf = seqN(it.x.fwd), xr = seqN(it.x.rev);
+    const seqHit = (F.length >= 10 && (F === xf || F === xr)) || (R.length >= 10 && (R === xr || R === xf));
+    const geneHit = g && geneN(it.x.gene) === g && (!sp || !spN(it.x.species) || spN(it.x.species) === sp);
+    if (seqHit) sameSeq.push(it); else if (geneHit) sameGene.push(it);
+  });
+  return { sameSeq, sameGene };
+}
+function primerCard(it, compact) {
+  const x = it.x, have = it.src === 'have';
+  return `<div class="item"><div class="top"><div><div class="name">🧬 ${esc(primerTitle(x))}</div>
+      <div class="meta">${esc([x.maker, x.spec].filter(Boolean).join(' · '))}</div>${seqHtml(x) || '<div class="meta">서열 정보 없음</div>'}</div>
+      <div style="text-align:right">${have ? `<span class="tag t-ok">보유</span>${x.quantity !== undefined && x.quantity !== '' ? `<div class="meta">${esc(x.quantity)} ${esc(x.unit || '')}</div>` : ''}` : stTag(x.status)}</div></div>
+    <div class="meta" style="margin-top:6px">${have ? `📍 ${esc(x.location || '위치 미입력')}${x.deliveredAt ? ' · 입고 ' + esc(x.deliveredAt) : ''}${x.requesterName ? ' · ' + esc(x.requesterName) : ''}${x.note ? ' · ' + esc(x.note) : ''}` : `${esc(x.requesterName || '')} · 요청 ${esc(x.requestedAt || '')}${x.orderedAt ? ' · 주문 ' + esc(x.orderedAt) : ''}`}</div>
+    ${compact ? '' : `<div class="row">${have ? `<button class="btn sm" data-edit-primer="${x.id}">수정</button><button class="btn sm" data-reorder-primer="${x.id}">같은 서열 재주문</button>` : (x.status === '요청' && x.requesterEmail === me().email ? `<button class="btn sm bad" data-cancel="${x.id}">취소</button>` : '')}</div>`}</div>`;
+}
+function matchHtml(m) {
+  if (!m.sameSeq.length && !m.sameGene.length) return '';
+  return `${m.sameSeq.length ? `<div class="panel" style="background:#e9f7ef;border-color:#9fd8b5;margin:10px 0"><b>✅ 같은 서열의 primer가 이미 있습니다</b>${m.sameSeq.map(it => primerCard(it, true)).join('')}</div>` : ''}
+    ${m.sameGene.length ? `<div class="panel" style="background:#fff8e6;border-color:#f3d48a;margin:10px 0"><b>ℹ️ 같은 유전자 primer를 보유·주문 중입니다 (서열이 다르거나 서열 정보 없음)</b>${m.sameGene.map(it => primerCard(it, true)).join('')}</div>` : ''}`;
+}
+function primerFormHtml(p) {
+  const makers = [...new Set(['Bioneer', 'Macrogen', 'Cosmogenetech', ...live('primers').map(x => x.maker)].filter(Boolean))];
+  return `<div class="grid">
+    ${F('gene', '유전자 이름 (Target)', p.gene, 'text', 'required placeholder="예: GAPDH, IL-6, Tnf"')}
+    <label>종<select name="species">${SPECIES.map(s => `<option ${spN(p.species) === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+    <label class="full">Forward 서열 (5′→3′)<textarea name="fwd" class="mono" rows="2" placeholder="예: ACCACAGTCCATGCCATCAC">${esc(p.fwd || '')}</textarea></label>
+    <label class="full">Reverse 서열 (5′→3′)<textarea name="rev" class="mono" rows="2" placeholder="예: TCCACCACCCTGTTGCTGTA">${esc(p.rev || '')}</textarea></label>
+    ${F('maker', '합성 업체', p.maker || 'Bioneer', 'text', 'list="dl-pmaker"')}
+    ${F('spec', '스케일 · 정제', p.spec || '', 'text', 'placeholder="예: 25 nmol, desalting"')}
+    ${F('qty', '수량 (세트)', p.qty ?? 1, 'number', 'min="1" step="1"')}
+    <label class="full">용도 · 메모 <span class="opt">(선택)</span><textarea name="purpose" placeholder="예: qPCR, 앰플리콘 120 bp">${esc(p.purpose || '')}</textarea></label>
+  </div><datalist id="dl-pmaker">${makers.map(m => `<option value="${esc(m)}">`).join('')}</datalist>`;
+}
+function renderPrimer() {
+  const tabs = `<div class="toolbar"><button class="btn ${primerMode === 'search' ? 'pri' : ''}" data-pmode="search">🔍 보유 primer 검색</button><button class="btn ${primerMode === 'order' ? 'pri' : ''}" data-pmode="order">🧬 Primer 주문</button></div>`;
+  if (primerMode === 'order') {
+    const mine = live('orders').filter(o => o.kind === 'primer' && o.requesterEmail === me().email).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 10);
+    view.innerHTML = `<h2 class="title">🧬 Primer 주문</h2>
+      <p class="lead">설계한 서열을 넣으면 실험실에 같은 primer가 있는지 먼저 알려 드립니다. 등록하면 구매 담당자에게 알림이 갑니다.</p>${tabs}
+      <form id="primerForm" class="panel">${primerFormHtml({})}<div id="pmatch"></div>
+        <div class="actions"><button class="btn pri lg">Primer 주문 등록</button></div></form>
+      ${mine.length ? `<div class="group-h">내 primer 주문</div>${mine.map(o => primerCard({ src: 'order', x: o })).join('')}` : ''}`;
+    const f = document.getElementById('primerForm');
+    const check = () => { document.getElementById('pmatch').innerHTML = matchHtml(primerMatches(formP(f))); };
+    ['gene', 'species', 'fwd', 'rev'].forEach(n => f[n].addEventListener('change', check));
+    f.onsubmit = e => { e.preventDefault(); submitPrimer(formP(f)); };
+    return;
+  }
+  view.innerHTML = `<h2 class="title">🧬 보유 Primer</h2>
+    <p class="lead">유전자 이름이나 서열 일부로 찾을 수 있습니다. 실험실 primer ${live('primers').length}건.</p>${tabs}
+    <div class="toolbar"><input type="search" id="pq" placeholder="예: GAPDH, IL6, ACCACAGT…" value="${esc(primerQ)}" style="flex:1;min-width:200px">
+      <select id="psp"><option value="">전체 종</option>${SPECIES.map(s => `<option ${primerSp === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    <div id="pres"></div>`;
+  const pq = document.getElementById('pq');
+  pq.oninput = () => { primerQ = pq.value; renderPrimerResults(); };
+  document.getElementById('psp').onchange = e => { primerSp = e.target.value; renderPrimerResults(); };
+  renderPrimerResults();
+}
+function renderPrimerResults() {
+  const box = document.getElementById('pres'); if (!box) return;
+  const q = primerQ.trim(), qs = seqN(q), qg = geneN(q);
+  const ok = x => (!primerSp || spN(x.species) === primerSp) && (!q || geneN(x.gene).includes(qg) || (qs.length >= 6 && (seqN(x.fwd).includes(qs) || seqN(x.rev).includes(qs))) || String(x.note || '').toLowerCase().includes(q.toLowerCase()));
+  const have = live('primers').filter(ok).sort((a, b) => String(a.gene).localeCompare(String(b.gene), 'ko', { sensitivity: 'base' }));
+  const ord = live('orders').filter(o => o.kind === 'primer' && ['요청', '주문완료', '부분납품'].includes(o.status) && ok(o));
+  box.innerHTML = (ord.length ? `<div class="group-h">주문 진행 중 (${ord.length})</div>${ord.map(x => primerCard({ src: 'order', x })).join('')}` : '')
+    + `<div class="group-h">보유 (${have.length})${have.length > 60 ? ' · 상위 60개 표시' : ''}</div>`
+    + (have.length ? have.slice(0, 60).map(x => primerCard({ src: 'have', x })).join('') : `<div class="empty">${q ? `'${esc(q)}' primer가 없습니다.<br><br><button class="btn pri" data-pmode="order">Primer 주문하기</button>` : '등록된 primer가 없습니다.'}</div>`);
+}
+const formP = f => trimAll(Object.fromEntries(new FormData(f).entries()));
+function submitPrimer(p) {
+  if (!p.gene) { toast('유전자 이름을 입력해 주세요'); return; }
+  const F_ = seqN(p.fwd), R_ = seqN(p.rev);
+  if ((p.fwd && F_.length < 10) || (p.rev && R_.length < 10)) { toast('서열이 너무 짧습니다. 5′→3′ 염기서열을 확인해 주세요'); return; }
+  const o = { id: uid('O'), kind: 'primer', name: `${p.gene} primer (${p.species})`, gene: p.gene, species: p.species, fwd: F_, rev: R_, maker: p.maker, vendor: p.maker, spec: p.spec, qty: Number(p.qty) || 1, unit: '세트', purpose: p.purpose,
+    status: '요청', requesterEmail: me().email, requesterName: myName(), requestedAt: today() };
+  const save = () => { upsert('orders', o); toast(online() ? 'Primer 주문을 등록했습니다. 구매 담당자에게 알림을 보냈습니다' : '등록했습니다'); primerMode = 'order'; renderPrimer(); };
+  const m = primerMatches(p);
+  if (m.sameSeq.length) return openDialog(`<h2>✅ 같은 서열의 primer가 이미 있습니다</h2>${m.sameSeq.map(it => primerCard(it, true)).join('')}
+      <p class="hint">보유 중인 primer를 사용해 주세요. 꼭 새로 필요하면 '그래도 주문'을 누르세요.</p>
+      <div class="actions"><button class="btn" value="cancel" formnovalidate>주문 안 함</button><button class="btn" value="go">그래도 주문</button></div>`, save);
+  if (m.sameGene.length) return openDialog(`<h2>ℹ️ 같은 유전자 primer가 있습니다</h2>${m.sameGene.map(it => primerCard(it, true)).join('')}
+      <p class="hint">서열이 다르면 새로 주문할 수 있습니다.</p>
+      <div class="actions"><button class="btn" value="cancel" formnovalidate>주문 안 함</button><button class="btn pri" value="go">다른 서열로 추가 주문</button></div>`, save);
+  save();
+}
+function editPrimer(id) {
+  const x = { ...byId('primers', id) };
+  openDialog(`<h2>Primer 정보 수정</h2>${primerFormHtml(x).replace(/<label class="">수량 \(세트\)[\s\S]*?<\/label>/, '')}
+    <div class="grid" style="margin-top:12px">${F('location', '보관 위치', x.location, 'text', 'placeholder="예: 냉동고 primer Box 2"')}${F('quantity', '보유 수량', x.quantity, 'text')}${F('note', '메모', x.note, 'text', '', 'full')}</div>
+    <div class="actions"><button class="btn bad" value="del" formnovalidate>삭제</button><span style="flex:1"></span><button class="btn" value="cancel" formnovalidate>닫기</button><button class="btn pri" value="save">저장</button></div>`,
+    (d, v) => {
+      if (v === 'del') { if (!confirm('이 primer를 목록에서 삭제할까요?')) return false; upsert('primers', { ...x, deleted: true }); render(); return; }
+      Object.assign(x, { gene: d.gene.trim(), species: d.species, fwd: seqN(d.fwd), rev: seqN(d.rev), maker: d.maker.trim(), spec: d.spec.trim(), location: d.location.trim(), quantity: d.quantity.trim(), note: d.note.trim() });
+      upsert('primers', x); toast('저장했습니다'); render();
+    });
+}
+function reorderPrimer(id) {
+  const x = byId('primers', id); primerMode = 'order'; renderPrimer();
+  const f = document.getElementById('primerForm');
+  f.gene.value = x.gene || ''; f.species.value = spN(x.species) || 'human'; f.fwd.value = x.fwd || ''; f.rev.value = x.rev || ''; if (x.maker) f.maker.value = x.maker; if (x.spec) f.spec.value = x.spec;
+  document.getElementById('pmatch').innerHTML = matchHtml(primerMatches(formP(f)));
+}
+function findPrimerFor(o) {
+  const F_ = seqN(o.fwd), R_ = seqN(o.rev);
+  if (o.primerId && byId('primers', o.primerId) && !byId('primers', o.primerId).deleted) return byId('primers', o.primerId);
+  if (!F_ && !R_) return null;
+  return live('primers').find(x => seqN(x.fwd) === F_ && seqN(x.rev) === R_) || null;
+}
+function receivePrimer(o) {
+  const ex = findPrimerFor(o);
+  openDialog(`<h2>Primer 납품 받음</h2>
+    <p><b>🧬 ${esc(primerTitle(o))}</b><br><span class="hint">${esc(o.maker || '')} · 주문자 ${esc(o.requesterName || '')}</span></p>${seqHtml(o)}
+    <div class="grid">${F('date', '받은 날', today(), 'date')}${F('location', '보관 위치', ex?.location || PRIMER_LOC, 'text', 'placeholder="예: 냉동고 primer Box 2"', 'full')}</div>
+    <div class="actions"><button class="btn" value="cancel" formnovalidate>취소</button><button class="btn ok" value="ok">납품 처리</button></div>`,
+    d => {
+      const x = ex ? { ...ex, quantity: (Number(ex.quantity) || 0) + (Number(o.qty) || 1) } : { id: uid('P'), gene: o.gene, species: o.species, fwd: seqN(o.fwd), rev: seqN(o.rev), maker: o.maker || '', spec: o.spec || '', quantity: Number(o.qty) || 1, unit: '세트', createdAt: nowIso() };
+      Object.assign(x, { location: d.location.trim() || x.location || PRIMER_LOC, deliveredAt: d.date, orderedAt: o.orderedAt || o.requestedAt || '', requesterName: o.requesterName || '', orderId: o.id, note: x.note || o.purpose || '' });
+      upsert('primers', x);
+      upsert('orders', { ...o, deliveredQty: o.qty, deliveredAt: d.date, receivedBy: me().email, receivedByName: myName(), primerId: x.id, status: '납품완료' });
+      toast(`납품 처리했습니다${online() ? '. 주문자에게 알림을 보냈습니다' : ''}`); render();
+    });
+}
+// 관리자: 기존 시약 목록의 primer → Primer DB로 옮기기
+function legacyPrimers() { return live('reagents').filter(r => r.category === 'Primer' || /\sprimer\s*\(/i.test(r.name || '')); }
+function migratePrimers() {
+  const list = legacyPrimers(); if (!list.length) return toast('옮길 primer가 없습니다');
+  if (!confirm(`시약 목록의 primer ${list.length}건을 Primer DB로 옮길까요? (시약 검색에서는 빠지고 Primer 화면에서 보입니다)`)) return;
+  const now = Date.now(); let n = 0;
+  list.forEach((r, i) => {
+    const m = String(r.name || '').match(/^(.*?)\s*primer\s*\((.*?)\)/i);
+    const x = { id: 'P' + now.toString(36) + i.toString(36) + Math.random().toString(36).slice(2, 5), gene: (m ? m[1] : r.name).trim(), species: spN(m ? m[2] : '') || '', fwd: '', rev: '', maker: r.maker || '', spec: r.spec || '', quantity: r.quantity ?? '', unit: r.unit || '', location: r.location || PRIMER_LOC, note: r.note || '', createdAt: r.createdAt || nowIso(), updatedAt: now, fromReagent: r.id };
+    db.primers.push(x); queue.push({ table: 'primers', row: x });
+    const del = { ...r, deleted: true, updatedAt: now }; const k = db.reagents.findIndex(y => y.id === r.id); db.reagents[k] = del; queue.push({ table: 'reagents', row: del }); n++;
+  });
+  saveDb(); saveQ(); flush(); toast(`${n}건을 Primer DB로 옮겼습니다. 서버에 저장 중입니다 (창을 닫지 마세요)`); render();
+}
+
 // ================= 이벤트 =================
 document.getElementById('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
 document.getElementById('homeLink').onclick = () => me() && go('home');
@@ -836,6 +1014,10 @@ view.addEventListener('click', e => {
   const t = e.target, c = s => t.closest(s);
   let el;
   if ((el = c('[data-go]'))) return go(el.dataset.go);
+  if ((el = c('[data-pmode]'))) { primerMode = el.dataset.pmode; if (current !== 'primer') return go('primer'); return renderPrimer(); }
+  if ((el = c('[data-edit-primer]'))) return editPrimer(el.dataset.editPrimer);
+  if ((el = c('[data-reorder-primer]'))) return reorderPrimer(el.dataset.reorderPrimer);
+  if ((el = c('[data-migrate-primers]'))) return migratePrimers();
   if ((el = c('[data-recv]'))) return receiveOrder(el.dataset.recv);
   if ((el = c('[data-cancel]'))) return cancelOrder(el.dataset.cancel);
   if ((el = c('[data-edit-order]'))) return editOrder(el.dataset.editOrder);
@@ -854,6 +1036,6 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
 
 // 알림을 눌러 열었을 때 해당 화면으로
 const startView = new URLSearchParams(location.search).get('v');
-if (['home', 'order', 'delivery', 'search', 'purchase', 'admin', 'settings'].includes(startView)) current = startView;
+if (['home', 'order', 'delivery', 'search', 'primer', 'purchase', 'admin', 'settings'].includes(startView)) current = startView;
 render();
 pull(false);

@@ -17,9 +17,9 @@ const APP_URL = 'https://tgtg-create.github.io/reagent-app/';  // 앱 주소 (�
 const SHEET_ID = '';            // 데이터 시트 ID (독립 스크립트일 때). 비워두면 이 스크립트가 붙은 시트를 사용
 // ================================================
 
-const SHEETS = { users: '사용자', reagents: '시약', orders: '주문', logs: '기록', deliveries: '납품서', notices: '알림', tokens: '알림기기', config: '설정' };
-const SYNC_TABLES = ['users', 'reagents', 'orders', 'logs', 'deliveries'];
-const WRITABLE = ['reagents', 'orders', 'logs'];
+const SHEETS = { users: '사용자', reagents: '시약', orders: '주문', logs: '기록', deliveries: '납품서', notices: '알림', tokens: '알림기기', config: '설정', primers: 'Primer' };
+const SYNC_TABLES = ['users', 'reagents', 'orders', 'logs', 'deliveries', 'primers'];
+const WRITABLE = ['reagents', 'orders', 'logs', 'primers'];
 const PENDING = ['요청', '주문완료', '부분납품'];
 
 // ---------- 진입점 ----------
@@ -223,18 +223,32 @@ function uploadDelivery(b) {
 
 function markDelivered(o, email, receiverName, today, deliveryId) {
   const before = Object.assign({}, o);
-  const reagent = upsertReagentFromOrder(o, today);
+  const reagent = o.kind === 'primer' ? upsertPrimerFromOrder(o, today) : upsertReagentFromOrder(o, today);
   const upd = Object.assign({}, o, {
     status: '납품완료', deliveredQty: o.qty, deliveredAt: today, receivedBy: email, receivedByName: receiverName,
-    deliveryId: deliveryId, reagentId: reagent.id, updatedAt: Date.now()
+    deliveryId: deliveryId, updatedAt: Date.now()
   });
+  upd[o.kind === 'primer' ? 'primerId' : 'reagentId'] = reagent.id;
   writeRow(sheet('orders'), upd, true);
   writeRow(sheet('logs'), {
     id: 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: new Date().toISOString(),
-    reagentId: reagent.id, reagentName: reagent.name, change: o.qty || '', unit: o.unit || '',
+    reagentId: reagent.id, reagentName: reagent.name || orderLabel(o), change: o.qty || '', unit: o.unit || '',
     reason: '납품 입고 (명세서 자동 인식)', user: receiverName, updatedAt: Date.now()
   }, true);
   orderTriggers(before, upd);
+}
+
+function upsertPrimerFromOrder(o, today) {
+  const sh = sheet('primers');
+  const seq = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const F = seq(o.fwd), R = seq(o.rev);
+  let p = (F || R) ? readAll(sh).filter(x => x.deleted !== 'true').find(x => seq(x.fwd) === F && seq(x.rev) === R) : null;
+  if (p) p = Object.assign({}, p, { quantity: (Number(p.quantity) || 0) + (Number(o.qty) || 1) });
+  else p = { id: 'P' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), gene: o.gene || o.name, species: o.species || '', fwd: F, rev: R,
+    maker: o.maker || '', spec: o.spec || '', quantity: Number(o.qty) || 1, unit: '세트', location: '냉동고 (primer)', createdAt: new Date().toISOString() };
+  Object.assign(p, { deliveredAt: today, orderedAt: o.orderedAt || o.requestedAt || '', requesterName: o.requesterName || '', orderId: o.id, updatedAt: Date.now() });
+  writeRow(sh, p, true);
+  return p;
 }
 
 function upsertReagentFromOrder(o, today) {
